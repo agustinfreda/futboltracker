@@ -300,14 +300,14 @@
                 </div>
 
                 <div>
-                    <div class="grid grid-cols-2 gap-2">
-    <div><div class="flex justify-between items-center mb-1"><label class="block text-xs font-medium text-slate-400">Torneo (opcional)</label><button type="button" onclick="editarParte('edname')" class="text-[11px] text-slate-400 hover:text-emerald-400 hover:underline">✎ Editar</button></div>
+                    <div id="campos-edicion" class="grid gap-2">
+    <div id="campo-torneo" class="hidden"><div class="flex justify-between items-center mb-1"><label class="block text-xs font-medium text-slate-400">Torneo (opcional)</label><button type="button" onclick="editarParte('edname')" class="text-[11px] text-slate-400 hover:text-emerald-400 hover:underline">✎ Editar</button></div>
         <div class="relative">
             <input type="text" id="p-edname-buscar" oninput="filtrarCombo('edname', this.value)" onfocus="abrirCombo('edname')" placeholder="Elegí o creá..." autocomplete="off" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-emerald-500">
             <input type="hidden" id="p-edname-select">
             <div id="desplegable-edname" class="absolute left-0 right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-lg max-h-48 overflow-y-auto hidden z-20 shadow-2xl"></div>
         </div></div>
-    <div><div class="flex justify-between items-center mb-1"><label class="block text-xs font-medium text-slate-400">Temporada</label><button type="button" onclick="editarParte('anio')" class="text-[11px] text-slate-400 hover:text-emerald-400 hover:underline">✎ Editar</button></div>
+    <div><div class="flex justify-between items-center mb-1"><label class="block text-xs font-medium text-slate-400" id="label-temporada">Edición / Temporada</label><button type="button" onclick="editarParte('anio')" class="text-[11px] text-slate-400 hover:text-emerald-400 hover:underline">✎ Editar</button></div>
         <div class="relative">
             <input type="text" id="p-anio-buscar" oninput="filtrarCombo('anio', this.value)" onfocus="abrirCombo('anio')" placeholder="Elegí o creá..." autocomplete="off" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-emerald-500">
             <input type="hidden" id="p-anio-select">
@@ -1242,8 +1242,18 @@
             document.getElementById('p-edicion-select').value =
                 [valorCombo('edname'), valorCombo('anio')].filter(Boolean).join(' ');
         }
+        // Solo estas competiciones se cargan como Torneo + Temporada.
+        const COMPETICIONES_CON_TORNEO = ['lpf'];
+        const usaTorneo = () => COMPETICIONES_CON_TORNEO.includes(valorCombo('competicion').trim().toLowerCase());
+        function ajustarCampos() {
+            const con = usaTorneo();
+            document.getElementById('campo-torneo').classList.toggle('hidden', !con);
+            document.getElementById('campos-edicion').classList.toggle('grid-cols-2', con);
+            document.getElementById('label-temporada').textContent = con ? 'Temporada' : 'Edición / Temporada';
+        }
         // Temporadas creadas para la competición elegida y ese torneo ('' = sin torneo).
         function temporadasDe(torneo) {
+            if (!usaTorneo()) return edicionesPartidoMemoria.map(c => c.temporada).filter(Boolean);
             return [...new Set(edicionesPartidoMemoria.map(c => partirEdicion(c.temporada))
                 .filter(p => p.anio && p.nombre.toLowerCase() === torneo.toLowerCase())
                 .map(p => p.anio))].sort().reverse();
@@ -1255,10 +1265,11 @@
         }
         function elegirParte(k, texto) {
             let v = texto.trim().replace(/\s+/g, ' ');
-            if (k === 'anio' && !/^\d{4}([\/-]\d{2,4})?$/.test(v)) {
+            if (k === 'anio' && usaTorneo() && !/^\d{4}([\/-]\d{2,4})?$/.test(v)) {
                 alert('La temporada tiene que ser como 2026 o 2025/2026.');
                 return;
             }
+            if (k === 'anio' && !usaTorneo()) v = v.slice(0, 20);
             if (k === 'edname') v = (v.charAt(0).toUpperCase() + v.slice(1)).slice(0, 14);
             setCombo(k, v);
             if (k === 'edname') { cambioTorneo(); return; }
@@ -1302,7 +1313,7 @@
                 await apiRequest(`${API_URL}/competiciones/renombrar-parte`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ competicion, parte: k === 'anio' ? 'anio' : 'edicion', viejo, nuevo, torneo: k === 'anio' ? valorCombo('edname') : null })
+                    body: JSON.stringify({ competicion, parte: k === 'edname' ? 'edicion' : (usaTorneo() ? 'anio' : 'completa'), viejo, nuevo, torneo: k === 'anio' ? valorCombo('edname') : null })
                 });
             } catch (err) { return; }
             await cargarCompeticiones();
@@ -1312,7 +1323,8 @@
 
         function setCombo(k, valor) {
             if (k === 'edicion') {
-                const p = partirEdicion(valor);
+                ajustarCampos();
+                const p = usaTorneo() ? partirEdicion(valor) : { nombre: '', anio: valor || '' };
                 setCombo('edname', p.nombre);
                 setCombo('anio', p.anio);
                 document.getElementById('p-edicion-select').value = valor || '';
@@ -2144,7 +2156,7 @@
                 alert('Elegí el torneo y la temporada de la lista, o creá uno nuevo.');
                 return;
             }
-            if (!valorCombo('anio')) {
+            if (usaTorneo() && !valorCombo('anio')) {
                 alert('Elegí la temporada.');
                 return;
             }

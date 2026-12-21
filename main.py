@@ -2190,13 +2190,17 @@ def renombrar_parte(datos: RenombrarParte, db: Session = Depends(get_db)):
     partidos, títulos manuales y la lista de ediciones."""
     comp = datos.competicion.strip().lower()
     viejo, nuevo = datos.viejo.strip().lower(), datos.nuevo.strip()
-    if datos.parte not in ("edicion", "anio") or not viejo or not nuevo:
+    if datos.parte not in ("edicion", "anio", "completa") or not viejo or not nuevo:
         raise HTTPException(status_code=400, detail="Datos incompletos")
     if datos.parte == "anio" and not re.fullmatch(r"\d{4}([/-]\d{2,4})?", nuevo):
         raise HTTPException(status_code=400, detail="El año tiene que ser como 2026 o 2025/2026")
 
     def cambiado(temporada):
         """La temporada corregida, o None si esta fila no se toca."""
+        if datos.parte == "completa":
+            if len(nuevo) > 20:
+                raise HTTPException(status_code=400, detail="Máximo 20 caracteres")
+            return nuevo if (temporada or "").strip().lower() == viejo else None
         m = re.match(r"^(.*?)\s*(\d{4}(?:[/-]\d{2,4})?)?$", (temporada or "").strip())
         edicion, anio = (m.group(1), m.group(2) or "") if m else (temporada or "", "")
         if datos.parte == "anio" and datos.torneo is not None and edicion.lower() != datos.torneo.lower():
