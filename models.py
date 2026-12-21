@@ -1,5 +1,7 @@
 from sqlalchemy import Column, Integer, String, Text, Date, Boolean, ForeignKey, UniqueConstraint, CheckConstraint, Index, func
-from sqlalchemy.orm import relationship
+import re
+
+from sqlalchemy.orm import relationship, validates
 from database import Base
 
 
@@ -161,6 +163,18 @@ class Partido(Base):
     # 'competicion', no FK contra Competicion (mismo criterio que el resto
     # de los campos de este modelo).
     temporada = Column(String(20), nullable=True)
+    # Las dos partes de 'temporada' por separado. No se cargan a mano:
+    # se completan solas cada vez que se asigna 'temporada'.
+    edicion = Column(String(20), nullable=True)          # "Clausura"
+    anio_temporada = Column(String(9), nullable=True)    # "2025"
+
+    @validates("temporada")
+    def _separar_temporada(self, _clave, valor):
+        m = re.match(r"^(.*?)\s*(\d{4}(?:[/-]\d{2,4})?)?$", (valor or "").strip())
+        self.edicion = (m.group(1) if m else valor) or None
+        self.anio_temporada = m.group(2) if m else None
+        return valor
+
     equipo_local = Column(String(100), nullable=False)
     equipo_visitante = Column(String(100), nullable=False)
     estadio = Column(String(150), nullable=True)

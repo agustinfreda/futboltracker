@@ -117,6 +117,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+def _asegurar_columnas_edicion_partidos():
+    """Agrega 'edicion' y 'anio_temporada' a 'partidos' y las completa en los
+    partidos ya cargados. Es idempotente."""
+    columnas = [c["name"] for c in inspect(engine).get_columns("partidos")]
+    with engine.begin() as conn:
+        if "edicion" not in columnas:
+            conn.execute(text("ALTER TABLE partidos ADD COLUMN edicion VARCHAR(20)"))
+        if "anio_temporada" not in columnas:
+            conn.execute(text("ALTER TABLE partidos ADD COLUMN anio_temporada VARCHAR(9)"))
+    with Session(engine) as db:
+        for p in db.query(models.Partido).filter(
+            models.Partido.temporada.isnot(None),
+            models.Partido.edicion.is_(None),
+            models.Partido.anio_temporada.is_(None),
+        ).all():
+            p.temporada = p.temporada  # dispara la separación
+        db.commit()
+
+
+_asegurar_columnas_edicion_partidos()
+
 app.include_router(dts.router)
 app.include_router(palmares.router)
 
@@ -2153,3 +2174,66 @@ def exportar_csv(tipo: str = Query("completo", pattern="^(completo|partidos|juga
          "jugador_nacionalidad", "jugador_posicion"],
         filas,
     )
+
+# ---------- Corregir una edición o un año ya creados ----------
+class RenombrarParte(schemas.BaseModel):
+    competicion: str
+    parte: str   # "edicion" o "anio"
+    viejo: str
+    nuevo: str
+    torneo: Optional[str] = None  # al corregir una temporada: solo la de ese torneo
+
+
+@app.post("/competiciones/renombrar-parte")
+def renombrar_parte(datos: RenombrarParte, db: Session = Depends(get_db)):
+    """Cambia una edición o un año en TODO lo de esa competición:
+    partidos, títulos manuales y la lista de ediciones."""
+    comp = datos.competicion.strip().lower()
+    viejo, nuevo = datos.viejo.strip().lower(), datos.nuevo.strip()
+    if datos.parte not in ("edicion", "anio") or not viejo or not nuevo:
+        raise HTTPException(status_code=400, detail="Datos incompletos")
+    if datos.parte == "anio" and not re.fullmatch(r"\d{4}([/-]\d{2,4})?", nuevo):
+        raise HTTPException(status_code=400, detail="El año tiene que ser como 2026 o 2025/2026")
+
+    def cambiado(temporada):
+        """La temporada corregida, o None si esta fila no se toca."""
+        m = re.match(r"^(.*?)\s*(\d{4}(?:[/-]\d{2,4})?)?$", (temporada or "").strip())
+        edicion, anio = (m.group(1), m.group(2) or "") if m else (temporada or "", "")
+        if datos.parte == "anio" and datos.torneo is not None and edicion.lower() != datos.torneo.lower():
+            return None
+        if (edicion if datos.parte == "edicion" else anio).lower() != viejo:
+            return None
+        if datos.parte == "edicion":
+            edicion = nuevo
+        else:
+            anio = nuevo
+        resultado = " ".join(x for x in (edicion, anio) if x)
+        if len(resultado) > 20:
+            raise HTTPException(status_code=400, detail="Edición + año no pueden superar los 20 caracteres")
+        return resultado
+
+    total = 0
+    for p in db.query(models.Partido).filter(func.lower(models.Partido.competicion) == comp).all():
+        t = cambiado(p.temporada)
+        if t:
+            p.temporada = t
+            total += 1
+
+    # Ediciones y títulos: si el valor corregido ya existe, se unifican.
+    for modelo, columna in ((models.Competicion, models.Competicion.nombre),
+                            (models.Titulo, models.Titulo.competicion)):
+        filas = db.query(modelo).filter(func.lower(columna) == comp).all()
+        clave = lambda f, t: (getattr(f, "equipo_id", None), (t or "").lower())
+        existentes = {clave(f, f.temporada): f for f in filas}
+        for f in filas:
+            t = cambiado(f.temporada)
+            if not t:
+                continue
+            otra = existentes.get(clave(f, t))
+            if otra is not None and otra is not f:
+                db.delete(f)
+            else:
+                f.temporada = t
+                existentes[clave(f, t)] = f
+    db.commit()
+    return {"partidos": total}

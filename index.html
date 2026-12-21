@@ -235,7 +235,7 @@
                 <div><label class="text-xs text-slate-400">Club campeón</label><select id="titulo-club" class="fld"></select></div>
                 <div><label class="text-xs text-slate-400">Competición</label><input type="text" id="titulo-comp" list="titulo-comp-lista" placeholder="Ej. Liga Profesional (tabla anual)" class="fld"><datalist id="titulo-comp-lista"></datalist></div>
                 <div class="grid grid-cols-2 gap-3">
-                    <div><label class="text-xs text-slate-400">Temporada (opcional)</label><input type="text" id="titulo-temp" placeholder="2026" class="fld"></div>
+                    <div><label class="text-xs text-slate-400">Temporada (opcional)</label><input type="text" id="titulo-temp" placeholder="Clausura 2026" class="fld"></div>
                     <div><label class="text-xs text-slate-400">Fecha (opcional)</label><input type="date" id="titulo-fecha" class="fld"></div>
                 </div>
                 <div><label class="text-xs text-slate-400">Nota (opcional)</label><input type="text" id="titulo-nota" maxlength="200" placeholder="Ej. Campeón de la tabla anual" class="fld"></div>
@@ -300,18 +300,21 @@
                 </div>
 
                 <div>
-                    <div class="flex justify-between items-center mb-1">
-                        <label class="block text-xs font-medium text-slate-400">Edición / Temporada</label>
-                        <div class="flex items-center gap-2">
-                            <button type="button" onclick="abrirModalEditarEdicion()" title="Corregir esta edición" class="text-[11px] text-slate-400 hover:text-emerald-400 hover:underline">✎ Editar</button>
-                        </div>
-                    </div>
-                    <div class="relative">
-                        <input type="text" id="p-edicion-buscar" oninput="filtrarCombo('edicion', this.value)" onfocus="abrirCombo('edicion')" placeholder="Elegí, escribí una nueva o dejalo vacío (sin edición)..." autocomplete="off" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-emerald-500">
-                        <!-- Guarda el valor realmente elegido (vacío = sin elegir) -->
-                        <input type="hidden" id="p-edicion-select">
-                        <div id="desplegable-edicion" class="absolute left-0 right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-lg max-h-48 overflow-y-auto hidden z-20 shadow-2xl"></div>
-                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+    <div><div class="flex justify-between items-center mb-1"><label class="block text-xs font-medium text-slate-400">Torneo (opcional)</label><button type="button" onclick="editarParte('edname')" class="text-[11px] text-slate-400 hover:text-emerald-400 hover:underline">✎ Editar</button></div>
+        <div class="relative">
+            <input type="text" id="p-edname-buscar" oninput="filtrarCombo('edname', this.value)" onfocus="abrirCombo('edname')" placeholder="Elegí o creá..." autocomplete="off" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-emerald-500">
+            <input type="hidden" id="p-edname-select">
+            <div id="desplegable-edname" class="absolute left-0 right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-lg max-h-48 overflow-y-auto hidden z-20 shadow-2xl"></div>
+        </div></div>
+    <div><div class="flex justify-between items-center mb-1"><label class="block text-xs font-medium text-slate-400">Temporada</label><button type="button" onclick="editarParte('anio')" class="text-[11px] text-slate-400 hover:text-emerald-400 hover:underline">✎ Editar</button></div>
+        <div class="relative">
+            <input type="text" id="p-anio-buscar" oninput="filtrarCombo('anio', this.value)" onfocus="abrirCombo('anio')" placeholder="Elegí o creá..." autocomplete="off" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-ink focus:outline-none focus:border-emerald-500">
+            <input type="hidden" id="p-anio-select">
+            <div id="desplegable-anio" class="absolute left-0 right-0 top-full mt-1 bg-slate-900 border border-slate-700 rounded-lg max-h-48 overflow-y-auto hidden z-20 shadow-2xl"></div>
+        </div></div>
+</div>
+<input type="hidden" id="p-edicion-select">
                 </div>
 
                 <!-- Selección de Equipos desde lista pre-existente -->
@@ -1204,11 +1207,20 @@
                 vacio: 'Todavía no hay competiciones registradas.',
                 noExiste: 'No existe esta competición.'
             },
-            edicion: {
-                opciones: () => edicionesPartidoMemoria.filter(c => c.temporada).map(c => c.temporada),
-                crear: (t) => crearEdicionDesdeTexto(t),
-                vacio: 'Esta competición todavía no tiene ediciones. Escribí una para crearla.',
-                noExiste: 'No existe esta edición.',
+            edname: {
+                opciones: () => [...new Set(edicionesPartidoMemoria.map(c => partirEdicion(c.temporada).nombre).filter(Boolean))],
+                crear: (t) => elegirParte('edname', t),
+                vacio: 'Esta competición no tiene torneos. Dejalo vacío o escribí uno para crearlo.',
+                noExiste: 'No existe este torneo.',
+                onElegir: () => cambioTorneo(),
+                requiere: 'competicion', requiereMsg: 'Elegí primero una competición.'
+            },
+            anio: {
+                opciones: () => temporadasDe(valorCombo('edname')),
+                crear: (t) => elegirParte('anio', t),
+                vacio: 'Todavía no hay temporadas acá. Escribí una para crearla.',
+                noExiste: 'No existe esta temporada.',
+                onElegir: () => armarEdicion(),
                 requiere: 'competicion', requiereMsg: 'Elegí primero una competición.'
             },
             instancia: {
@@ -1221,7 +1233,91 @@
 
         const valorCombo = (k) => document.getElementById(`p-${k}-select`).value;
 
+        // Edición + año se guardan juntos en 'temporada' (ej. "Clausura 2025").
+        function partirEdicion(t) {
+            const m = (t || '').trim().match(/^(.*?)\s*(\d{4}(?:[\/-]\d{2,4})?)?$/);
+            return { nombre: m ? m[1] : (t || ''), anio: m && m[2] ? m[2] : '' };
+        }
+        function armarEdicion() {
+            document.getElementById('p-edicion-select').value =
+                [valorCombo('edname'), valorCombo('anio')].filter(Boolean).join(' ');
+        }
+        // Temporadas creadas para la competición elegida y ese torneo ('' = sin torneo).
+        function temporadasDe(torneo) {
+            return [...new Set(edicionesPartidoMemoria.map(c => partirEdicion(c.temporada))
+                .filter(p => p.anio && p.nombre.toLowerCase() === torneo.toLowerCase())
+                .map(p => p.anio))].sort().reverse();
+        }
+        // Al cambiar de torneo se propone su temporada más reciente.
+        function cambioTorneo() {
+            setCombo('anio', temporadasDe(valorCombo('edname'))[0] || '');
+            armarEdicion();
+        }
+        function elegirParte(k, texto) {
+            let v = texto.trim().replace(/\s+/g, ' ');
+            if (k === 'anio' && !/^\d{4}([\/-]\d{2,4})?$/.test(v)) {
+                alert('La temporada tiene que ser como 2026 o 2025/2026.');
+                return;
+            }
+            if (k === 'edname') v = (v.charAt(0).toUpperCase() + v.slice(1)).slice(0, 14);
+            setCombo(k, v);
+            if (k === 'edname') { cambioTorneo(); return; }
+            armarEdicion();
+            registrarEdicion(); // queda creada en el momento
+        }
+        // Más nuevas primero (por año y después por nombre).
+        function porAnio(a, b) {
+            const x = partirEdicion(a), y = partirEdicion(b);
+            return y.anio.localeCompare(x.anio) || x.nombre.localeCompare(y.nombre);
+        }
+        // Si la combinación es nueva, se registra sola al guardar el partido
+        // (así aparece en los filtros sin tener que crearla a mano).
+        async function registrarEdicion() {
+            const nombre = valorCombo('competicion');
+            const temporada = valorCombo('edicion');
+            if (!temporada) return true;
+            const igual = edicionesPartidoMemoria.find(c => (c.temporada || '').toLowerCase() === temporada.toLowerCase());
+            if (igual) { document.getElementById('p-edicion-select').value = igual.temporada; return true; }
+            try {
+                await apiRequest(`${API_URL}/competiciones/`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ nombre, temporada })
+                });
+            } catch (err) { return false; }
+            await cargarCompeticiones();
+            edicionesPartidoMemoria.push({ nombre, temporada });
+            return true;
+        }
+
+        async function editarParte(k) {
+            const competicion = valorCombo('competicion');
+            const viejo = valorCombo(k);
+            if (!competicion || !viejo) { alert('Elegí primero la competición y el valor que querés corregir.'); return; }
+            const nuevo = (prompt(`Corregir "${viejo}" en ${competicion}:`, viejo) || '').trim();
+            if (!nuevo || nuevo === viejo) return;
+            if (!confirm(`Se va a cambiar "${viejo}" por "${nuevo}" en TODOS los partidos de ${competicion} que lo usan. ¿Seguimos?`)) return;
+            const otro = valorCombo(k === 'edname' ? 'anio' : 'edname');
+            try {
+                await apiRequest(`${API_URL}/competiciones/renombrar-parte`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ competicion, parte: k === 'anio' ? 'anio' : 'edicion', viejo, nuevo, torneo: k === 'anio' ? valorCombo('edname') : null })
+                });
+            } catch (err) { return; }
+            await cargarCompeticiones();
+            await onCambiarCompeticionPartido((k === 'edname' ? [nuevo, otro] : [otro, nuevo]).filter(Boolean).join(' '));
+            if (typeof cargarPartidos === 'function') cargarPartidos();
+        }
+
         function setCombo(k, valor) {
+            if (k === 'edicion') {
+                const p = partirEdicion(valor);
+                setCombo('edname', p.nombre);
+                setCombo('anio', p.anio);
+                document.getElementById('p-edicion-select').value = valor || '';
+                return;
+            }
             document.getElementById(`p-${k}-select`).value = valor || '';
             document.getElementById(`p-${k}-buscar`).value = valor || '';
             document.getElementById(`desplegable-${k}`).classList.add('hidden');
@@ -1241,6 +1337,8 @@
                 setCombo('edicion', '');
                 refrescarIda();
             }
+            if (k === 'edname') setCombo('anio', '');
+            if (k === 'edname' || k === 'anio') armarEdicion();
             renderCombo(k, texto);
         }
 
@@ -1363,6 +1461,7 @@
                 edicionesPartidoMemoria = [];
             }
             if (seq !== seqEdiciones) return;
+            
 
             // Las ediciones ya vienen con la más reciente primero (backend). Si no
             // se pide conservar una en particular, se propone la más reciente.
@@ -1370,7 +1469,7 @@
             if (valorAConservar === undefined) {
                 setCombo('edicion', conTemporada[0] || '');
             } else {
-                setCombo('edicion', conTemporada.includes(valorAConservar) ? valorAConservar : '');
+                setCombo('edicion', valorAConservar || '');
             }
             refrescarIda();
         }
@@ -1785,7 +1884,7 @@
             poblarFiltroClasico();
             const opciones = {
                 'filtro-competicion': [...new Set(competicionesMemoria.map(c => c.nombre))].sort(),
-                'filtro-temporada': [...new Set(competicionesMemoria.map(c => c.temporada).filter(Boolean))].sort().reverse(),
+                'filtro-temporada': [...new Set(competicionesMemoria.map(c => c.temporada).filter(Boolean))].sort(porAnio),
                 'filtro-anio': anioOpcionesCache.map(String),
                 'filtro-instancia': instanciasMemoria.map(i => i.nombre),
                 'filtro-equipo': [...new Set(equiposMemoria.map(e => e.nombre))].sort(),
@@ -2041,10 +2140,19 @@
                     : "Elegí la competición.");
                 return;
             }
-            if (comboPendiente('edicion')) {
-                alert("Elegí la edición de la lista, creá una nueva o dejá el campo vacío.");
+            if (comboPendiente('edname') || comboPendiente('anio')) {
+                alert('Elegí el torneo y la temporada de la lista, o creá uno nuevo.');
                 return;
             }
+            if (!valorCombo('anio')) {
+                alert('Elegí la temporada.');
+                return;
+            }
+            if (valorCombo('edicion').length > 20) {
+                alert('Torneo + temporada no pueden superar los 20 caracteres.');
+                return;
+            }
+
             if (!valorCombo('instancia')) {
                 alert(comboPendiente('instancia')
                     ? "Elegí la instancia de la lista o creá una nueva."
@@ -2058,6 +2166,8 @@
                 alert("Elegí cuál fue el partido de ida, o desmarcá la opción de vuelta.");
                 return;
             }
+
+            if (!(await registrarEdicion())) return;
 
             const data = {
                 competicion: valorCombo('competicion'),
@@ -3079,7 +3189,7 @@
             try {
                 const comps = await fetch(`${API_URL}/competiciones/`).then(r => r.json());
                 const nombres = [...new Set(comps.map(c => c.nombre))].sort();
-                const temps = [...new Set(comps.map(c => c.temporada).filter(Boolean))].sort().reverse();
+                const temps = [...new Set(comps.map(c => c.temporada).filter(Boolean))].sort(porAnio);
                 document.getElementById('clasicos-filtro-competicion').innerHTML = '<option value="">Todas las competiciones</option>' + nombres.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
                 document.getElementById('clasicos-filtro-temporada').innerHTML = '<option value="">Todas las ediciones</option>' + temps.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
                 filtrosClasicosCargados = true;
@@ -3222,7 +3332,7 @@
 
         function poblarEdicionesDetalle(resetTemp) {
             const comp = document.getElementById('cd-comp').value;
-            const temps = [...new Set(clasicoEdiciones.filter(e => !comp || e.competicion === comp).map(e => e.temporada).filter(Boolean))].sort().reverse();
+            const temps = [...new Set(clasicoEdiciones.filter(e => !comp || e.competicion === comp).map(e => e.temporada).filter(Boolean))].sort(porAnio);
             const sel = document.getElementById('cd-temp'), previo = sel.value;
             sel.innerHTML = '<option value="">Todas las ediciones</option>' + temps.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
             if (!resetTemp && temps.includes(previo)) sel.value = previo;
@@ -3375,7 +3485,7 @@
 
         // Más reciente primero: por año de la temporada (o de la fecha) y después por fecha.
         function palmClaveOrden(t) {
-            const y = parseInt((t.temporada || '').slice(0, 4)) || parseInt((t.fecha || '').slice(0, 4)) || 0;
+            const y = parseInt((t.temporada || '').match(/\d{4}/)?.[0]) || parseInt((t.fecha || '').slice(0, 4)) || 0;
             return y * 1e9 + (t.fecha ? parseInt(t.fecha.replace(/-/g, '')) % 1e9 : 0);
         }
         const palmEtiqueta = t => t.temporada || (t.fecha ? t.fecha.slice(0, 4) : 's/d');
