@@ -124,9 +124,23 @@ def buscar_dts(nombre: str = Query("", max_length=150), db: Session = Depends(ge
 
 
 @router.get("/clubes")
-def listar_clubes(db: Session = Depends(get_db)):
-    """Todos los clubes con su escudo y DT actual (o null si falta cargarlo)."""
+def listar_clubes(competicion: Optional[str] = Query(None, max_length=150), db: Session = Depends(get_db)):
+    """Todos los clubes con su escudo y DT actual (o null si falta cargarlo).
+    Con ?competicion=X solo devuelve los clubes que jugaron algún partido de
+    esa competición (en cualquier edición)."""
     equipos = db.query(models.Equipo).order_by(models.Equipo.nombre).all()
+    if competicion and competicion.strip():
+        comp = competicion.strip().lower()
+        jugaron = set()
+        for col in (models.Partido.equipo_local, models.Partido.equipo_visitante):
+            for (n,) in (
+                db.query(col)
+                .filter(func.lower(models.Partido.competicion) == comp)
+                .distinct()
+                .all()
+            ):
+                jugaron.add((n or "").strip().lower())
+        equipos = [e for e in equipos if e.nombre.strip().lower() in jugaron]
     escudos = {e.equipo_id: e.escudo for e in db.query(models.EquipoEscudo).all()}
     primero = {}
     for col in (models.Partido.equipo_local, models.Partido.equipo_visitante):
